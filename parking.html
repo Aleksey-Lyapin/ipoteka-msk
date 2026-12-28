@@ -329,7 +329,8 @@
     mortgageUrl: './',
     installmentUrl: 'rassrochka.html',
     showLogo: true,
-    defaults: { project: 'Бестселлер', type: 'parking', price: 1500000 }
+    // цена по умолчанию — по типу объекта (28.12.2026); пока цену не меняли руками, при смене объекта подставляется его цена
+    defaults: { project: 'Бестселлер', type: 'parking', price: { parking: 4000000, storage: 2000000 } }
   }, window.PARKING_CALC_CONFIG || {});
   var TYPES = {
     parking: { name: 'Паркинг', gen: 'паркинга', many: 'паркинги' },
@@ -499,6 +500,11 @@
     if (window.parent === window) return;
     try { window.parent.postMessage({ ipotekaCalcHeight: Math.ceil(document.documentElement.scrollHeight) }, '*'); } catch (e) {}
   }
+  var priceTouched = false;
+  function setDefaultPrice() {
+    var d = CONFIG.defaults.price, v = d && typeof d === 'object' ? d[state.type] : d;
+    el.price.value = v ? nf0.format(v) : '';
+  }
   function moneyInput(input) {
     input.addEventListener('input', function () {
       var v = parseMoney(input.value);
@@ -619,6 +625,7 @@
     render();
   });
   [el.price, el.pv, el.xrub].forEach(moneyInput);
+  el.price.addEventListener('input', function () { priceTouched = true; });
   el.xpct.addEventListener('input', function () {
     state.xSrc = 'pct';
     var v = cleanDisc(el.xpct.value);
@@ -631,13 +638,15 @@
   });
   el.type.addEventListener('click', function (e) {
     var b = e.target.closest('button[data-t]'); if (!b) return;
-    state.type = b.getAttribute('data-t'); renderControls(); render();
+    state.type = b.getAttribute('data-t');
+    if (!priceTouched) setDefaultPrice();
+    renderControls(); render();
   });
   $('rc-print').addEventListener('click', function () { window.print(); });
   $('rc-save').addEventListener('click', savePdf);
   window.addEventListener('resize', postHeight);
 
-  el.price.value = CONFIG.defaults.price ? nf0.format(CONFIG.defaults.price) : '';
+  setDefaultPrice();
   renderControls();
   render();
 })();
