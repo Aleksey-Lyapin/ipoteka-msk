@@ -138,7 +138,7 @@
       <div class="pl-field"><label class="pl-label" for="pl-price">Стоимость квартиры, ₽</label><input id="pl-price" type="text" inputmode="numeric" autocomplete="off" value="20 000 000"></div>
       <div class="pl-field"><label class="pl-label" for="pl-pv">Первоначальный взнос, ₽</label><input id="pl-pv" type="text" inputmode="numeric" autocomplete="off" placeholder="минимальный"></div>
     </div>
-    <p class="pl-hint">Для столбца «Субсидия банку, руб.». Субсидия застройщика банку = % субсидии × сумма кредита (у комбо — от части кредита сверх семейного лимита). Кредит = цена − ПВ; ПВ — не меньше минимального по программе. У субсидированных программ скидки нет — кредит считается от цены без скидки.</p>
+    <p class="pl-hint">Для столбца «Субсидия банку, руб.». Субсидия застройщика банку = % субсидии × сумма кредита (у комбо — от части кредита сверх семейного лимита). Кредит = цена − ПВ; ПВ — не меньше минимального по программе. У субсидированных программ цена — со скидкой 15% за вычетом субсидии (как в калькуляторе), кредит считается от неё.</p>
   </div>
   <p class="pl-foot pl-print" id="pl-print" hidden></p>
   <div id="pl-groups"></div>
@@ -168,7 +168,10 @@
     // Тип, для которого мин. ПВ пересчитывается от скидки (у остальных — значение колонки I)
     pvByDiscountType: 'Ипотека для всех',
     // Столбец «Субсидия банку» (₽): true — если субсидия больше скидки, разница прибавляется к цене (как в калькуляторе копии)
-    subsidyMarkup: false
+    subsidyMarkup: false,
+    // 28.12.2026, как в калькуляторе (CONFIG.subsidyDiscount): субсидированные программы (кроме траншевых) — от скидки 15%,
+    // субсидия согласованная (от кредита по итоговой цене); программа доступна, если субсидия не больше скидки (столбцы «Мин. ПВ (скидка …)»)
+    subsidyDiscount: 0.15
   }, window.PROGRAMS_LIST_CONFIG || {});
 
   /* Встроенная копия листа (на случай, если таблица недоступна). Снята: 28.12.2026 */
@@ -328,7 +331,7 @@
   var nf1 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   function pct1up(v) { return nf1.format(Math.ceil(+(v * 1000).toPrecision(12)) / 10) + '%'; }
 
-  /* Минимально допустимый ПВ при скидке d (как в калькуляторе): у программы с субсидией M цена — без скидки,
+  /* (до 28.12.2026; сейчас — CONFIG.subsidyDiscount, см. minPv) Минимально допустимый ПВ при скидке d (как в калькуляторе): у программы с субсидией M цена — без скидки,
      а программа доступна, только если субсидия ₽ = (цена − ПВ) × M не больше скидки ₽ = цена × d,
      т. е. ПВ ≥ 1 − d / M. Итог — большее из этого и мин. ПВ банка (I). Если получается больше макс. ПВ (J) — программа
      при такой скидке недоступна (null). Для других типов и программ без субсидии — мин. ПВ из колонки I. */
@@ -347,7 +350,11 @@
     if (p.mpv == null) return null;
     if (pvSavingRule(p)) return pvSavingRule(p).minPv;
     if (type !== CONFIG.pvByDiscountType || !(p.sub > 0)) return p.mpv;
-    var v = Math.max(p.mpv, 1 - d / p.sub);
+    // CONFIG.subsidyDiscount (sd): цена P = база × (1 − sd) + S, субсидия S = (1 − x) × P × M при доле ПВ x от цены.
+    // Условие S ≤ база × d (d — не больше sd) даёт x ≥ 1 − d / (M × (1 − sd + d)). Без sd — как раньше: цена без скидки, x ≥ 1 − d / M
+    var sd = CONFIG.subsidyDiscount, v;
+    if (sd != null && !p.tranche) { var dd = Math.min(d, sd); v = Math.max(p.mpv, 1 - dd / (p.sub * (1 - sd + dd))); }
+    else v = Math.max(p.mpv, 1 - d / p.sub);
     return p.maxPv != null && v > p.maxPv + 1e-9 ? null : v;
   }
 
@@ -369,6 +376,13 @@
       return { P: P, pv: pv, loan: loan, s: (p.combo ? Math.max(loan - (p.famLim || 0), 0) : loan) * p.sub };
     };
     var r = at(base);
+    // CONFIG.subsidyDiscount: цена = база × (1 − sd) + субсидия (не выше базы), субсидия — от кредита по этой цене
+    var sd = CONFIG.subsidyDiscount;
+    if (sd != null && !CONFIG.subsidyMarkup && !p.tranche && p.sub > 0) {
+      var Q = base;
+      for (var k = 0; k < 60; k++) { var nq = Math.min(Math.round(base * (1 - sd) + at(Q).s), base); if (nq === Q) break; Q = nq; }
+      r = at(Q);
+    }
     if (CONFIG.subsidyMarkup) {
       var P = base;
       for (var i = 0; i < 5000; i++) {
