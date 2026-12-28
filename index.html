@@ -469,6 +469,11 @@
     // true — у программ с субсидией застройщика (> 0%) скидка на квартиру обнуляется: цена = базовая + отделка;
     // программа показывается, только если субсидия в ₽ (кредит × % субсидии) не больше скидки в ₽ (базовая цена × скидка)
     subsidyNoDiscount: true,
+    // 28.12.2026: программы с субсидией (кроме траншевых и программ со своей скидкой) считаются от скидки subsidyDiscount,
+    // итоговая скидка = subsidyDiscount − субсидия (в % от базовой цены). Субсидия согласованная — от кредита по итоговой цене
+    // (цена и субсидия зависят друг от друга — пересчёт до совпадения). Программа применяется, если субсидия не больше subsidyDiscount.
+    // Заменяет subsidyNoDiscount для таких программ; null — как раньше
+    subsidyDiscount: 0.15,
     // Своя скидка на квартиру у программы, по проектам (вместо введённой скидки): часть названия + льготная ставка (null — любая).
     // Проекта нет в disc — обычная скидка
     // Комбо-ипотека: средневзвешенная ставка на весь срок, но через years лет растёт на add (часть названия программы).
@@ -767,12 +772,14 @@
       var lim = p.lim;
       var sub = p.sub;
       // Субсидированная программа — без скидки на квартиру (CONFIG.subsidyNoDiscount)
-      var noDisc = CONFIG.subsidyNoDiscount && sub > 0;
       // Программы из CONFIG.programDiscounts — своя скидка проекта
       var pdOwn = progDiscount(p, inp.project);
+      // CONFIG.subsidyDiscount (28.12.2026): субсидированная программа — от этой скидки, за вычетом согласованной субсидии
+      var sd = sub > 0 && CONFIG.subsidyDiscount != null && pdOwn == null && !p.tranche ? CONFIG.subsidyDiscount : null;
+      var noDisc = CONFIG.subsidyNoDiscount && sub > 0 && sd == null;
       // Траншевая ипотека: скидка не вводится, берётся из программы (колонка H листа)
       var progDisc = pdOwn != null ? pdOwn : p.tranche ? p.disc : inp.disc;
-      var discIn = noDisc ? 0 : progDisc;
+      var discIn = sd != null ? sd : noDisc ? 0 : progDisc;
       // шаг 1 — субсидия по базовой цене
       var pv0 = Math.min(Math.max(pvIn, roundup0(BT * mpv), BT - lim), BT);
       // у комбо субсидия — % от базовой части кредита (сверх семейного лимита K)
@@ -780,6 +787,18 @@
       var subp = base > 0 ? sub0 / base : 0;
       // шаг 2 — итоговая цена с порогом скидки
       var praw = Math.min(round0(base * (1 - discIn) + sub0 + inp.finish), BT);
+      // согласованная субсидия: от кредита по итоговой цене (ПВ — как ниже: введённый, но не меньше мин. ПВ и цены − лимит)
+      var subC = null;
+      if (sd != null) {
+        for (var it = 0; it < 60; it++) {
+          var pvP = Math.min(Math.max(pvIn, roundup0(praw * mpv), praw - lim), praw);
+          subC = (p.combo ? Math.max(praw - pvP - p.famLim, 0) : praw - pvP) * sub;
+          var nr = Math.min(round0(base * (1 - sd) + subC + inp.finish), BT);
+          if (nr === praw) break;
+          praw = nr;
+        }
+        sub0 = subC; subp = base > 0 ? subC / base : 0;
+      }
       var price = round6(1 - praw / BT) < D.threshold ? BT : praw;
       var disc = BT > 0 ? 1 - price / BT : 0;
       var mpvr = Math.max(roundup0(price * mpv), price - lim);
@@ -808,6 +827,8 @@
         : sub === 0 ? OK
         // Субсидированная программа без скидки: показываем, только если субсидия в ₽ (кредит × M) не больше скидки в ₽,
         // которую клиент получил бы на квартиру (базовая цена × скидка)
+        // subsidyDiscount: субсидия (по согласованной цене) — не больше этой скидки от базовой цены
+        : sd != null ? (subC <= base * sd + 0.5 ? OK : 'Не применяется')
         : noDisc ? (subr <= base * progDisc + 0.5 ? OK : 'Не применяется')
         : subp <= progDisc + D.tolerance + 1e-12 ? OK : 'Не применяется';
       var X = term * 12;
