@@ -76,7 +76,9 @@
 #rassrochka-calc .rc-pills button:hover { border-color: var(--rc-faint); }
 #rassrochka-calc .rc-pills button[aria-pressed="true"] { background: var(--rc-text); border-color: var(--rc-text); color: #FFFFFF; font-weight: 400; }
 #rassrochka-calc .rc-pvpick { margin-bottom: 14px; }
-#rassrochka-calc .rc-pills.rc-pv button { height: 36px; padding: 0 14px; font-size: 13px; }
+#rassrochka-calc .rc-pvpick .rc-suffix { max-width: 140px; }
+#rassrochka-calc .rc-pvpick input { height: 40px; }
+#rassrochka-calc .rc-pvwarn { color: var(--rc-red); }
 #rassrochka-calc button:focus-visible, #rassrochka-calc a:focus-visible { outline: 2px solid var(--rc-red); outline-offset: 2px; }
 
 /* Карточки рассрочек */
@@ -255,11 +257,11 @@
     defaults: { project: 'Бестселлер', price: 20000000 },
     /* Условия рассрочек, заданные на странице поверх листа (29.12.2026): блок листа с подходящим названием (match)
        считается по этим правилам, остальные блоки — по листу. Поля:
-       disc — скидка (нет — из листа); pvOptions — варианты ПВ на выбор (кнопки в карточке), tiers — скидка по ПВ: [[ПВ от, скидка], …];
+       disc — скидка (нет — из листа); pvRange — ПВ вводится в поле карточки: [мин., макс., по умолчанию], tiers — скидка по ПВ: [[ПВ от, скидка], …];
        pays — платежи после ПВ: { share, ofRest — доля от остатка после ПВ (иначе от стоимости), date, mid — промежуточный };
        monthly / monthlyOfRest — ежемесячный платёж (доля от остатка после ПВ); final — дата остатка */
     overrides: [
-      { match: /50\s*\/\s*50/, pvOptions: [0.5, 0.6, 0.7, 0.8, 0.9], tiers: [[0.5, 0.07], [0.7, 0.09]],
+      { match: /50\s*\/\s*50/, pvRange: [0.5, 0.99, 0.5], tiers: [[0.5, 0.07], [0.7, 0.09]],
         pays: [{ share: 0.01, ofRest: true, date: '2027-03-01', mid: true }], final: '2027-09-30' },
       { match: /30\s*\/\s*30\s*\/\s*40/, disc: 0.06, pv: 0.30, pays: [{ share: 0.30, date: '2027-04-30' }], final: '2027-09-30' },
       { match: /ежемес/, pv: 0.20, monthly: 0.005, monthlyOfRest: true,
@@ -314,17 +316,28 @@
   function applyOverride(b) {
     var o = (CONFIG.overrides || []).filter(function (x) { return x.match.test(b.title); })[0];
     if (!o) return b;
-    var pv0 = o.pvOptions ? o.pvOptions[0] : o.pv != null ? o.pv : (b.pays.filter(function (p) { return p.first; })[0] || {}).share || 0;
+    var pv0 = o.pvRange ? o.pvRange[2] : o.pv != null ? o.pv : (b.pays.filter(function (p) { return p.first; })[0] || {}).share || 0;
     var pays = [{ label: 'ПВ, %', share: pv0, date: null, first: true }].concat(o.pays.map(function (x) {
       return { label: '', share: x.share, ofRest: !!x.ofRest, date: isoDate(x.date), mid: !!x.mid };
     }));
     var last = { label: 'Остаток', share: 0, date: isoDate(o.final) };
     pays.push(last);
     return { title: b.title, disc: o.disc != null ? o.disc : b.disc, pays: pays, monthly: o.monthly != null ? o.monthly : b.monthly,
-      monthlyOfRest: !!o.monthlyOfRest, parents: b.parents, last: last, final: last.date, pvOptions: o.pvOptions || null, tiers: o.tiers || null };
+      monthlyOfRest: !!o.monthlyOfRest, parents: b.parents, last: last, final: last.date, pvRange: o.pvRange || null, tiers: o.tiers || null };
   }
-  // ПВ рассрочки с выбором ПВ (pvOptions) и скидка по нему (tiers)
-  function pvOf(B) { var v = state.pv[B.title]; return B.pvOptions ? (B.pvOptions.indexOf(v) >= 0 ? v : B.pvOptions[0]) : null; }
+  // ПВ рассрочки с вводом ПВ (pvRange): текст поля → доля, вне диапазона — ближайшая граница; скидка по ПВ (tiers)
+  function pvRaw(B) {
+    var s = state.pv[B.title];
+    if (s == null) return B.pvRange[2];
+    var v = parseFloat(String(s).replace(',', '.'));
+    return isFinite(v) ? p15(v / 100) : null;
+  }
+  function pvOf(B) {
+    if (!B.pvRange) return null;
+    var v = pvRaw(B);
+    return v == null ? B.pvRange[2] : Math.min(Math.max(v, B.pvRange[0]), B.pvRange[1]);
+  }
+  function pvText(v) { return String(p15(v * 100)).replace('.', ','); }
   function discOf(B, pv) {
     if (!B.tiers) return B.disc || 0;
     var d = 0; B.tiers.forEach(function (t) { if (pv >= t[0] - 1e-9) d = t[1]; });
@@ -357,8 +370,8 @@
 
   function calcBlock(B, inp) {
     var T = today(), extra = inp.extra || 0;
-    // ПВ на выбор (CONFIG.overrides: pvOptions) — скидка по ПВ (tiers)
-    var pvSel = pvOf(B), disc = B.pvOptions ? discOf(B, pvSel) : (B.disc || 0);
+    // ПВ из поля (CONFIG.overrides: pvRange) — скидка по ПВ (tiers)
+    var pvSel = pvOf(B), disc = B.pvRange ? discOf(B, pvSel) : (B.disc || 0);
     // Итоговая стоимость = цена × (1 − (скидка рассрочки + доп. скидка)) + отделка. Отделка в скидку не входит
     var total = inp.base * (1 - Math.min(disc + extra, 1)) + inp.finish;
     var rows = [], paid = 0, desc = [], k = 0, rest0 = null;
@@ -404,7 +417,7 @@
 
   /* ================== ФОРМАТИРОВАНИЕ ================== */
   var nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
-  var nfp = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+  var nfp = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   function rub(v) { return nf0.format(Math.round(v)) + ' ₽'; }
   function pct(v) { return nfp.format(p15(v * 100)) + '%'; }
   function dfmt(d) { return d ? d.toLocaleDateString('ru-RU') : '—'; }
@@ -452,23 +465,26 @@
     return { base: parseMoney(el.price.value) || 0, finish: parseMoney(el.finish.value) || 0, extra: parseDisc(el.extra.value) };
   }
 
-  function card(c, forPdf) {
+  function card(c, forPdf, idx) {
     var inp = readInputs();
     var html = '<div class="rc-card">' +
       '<div class="rc-head"><h3>' + esc(c.title) + '</h3><span class="rc-badge' + (c.disc || inp.extra ? '' : ' rc-zero') + '">' +
         discLabel(c.disc, inp.extra) + '</span></div>' +
       '<p class="rc-desc">' + esc(c.desc) + '</p>';
-    // ПВ на выбор (50/50): кнопки, скидка зависит от ПВ
-    if (c.B && c.B.pvOptions) {
+    // ПВ из поля (50/50): скидка зависит от ПВ
+    if (c.B && c.B.pvRange) {
+      var R = c.B.pvRange;
       var tiersTxt = c.B.tiers.map(function (t, i) {
-        var nx = c.B.tiers[i + 1];
-        return 'ПВ ' + (nx ? 'от ' + pct(t[0]) + ' до ' + pct(nx[0] - 0.01) : 'от ' + pct(t[0])) + ' — скидка ' + pct(t[1]);
+        return (i ? 'от ' : 'ПВ от ') + pct(t[0]) + ' — скидка ' + pct(t[1]);
       }).join(', ');
+      var raw = pvRaw(c.B), warn = '';
+      if (raw == null || raw < R[0] - 1e-9) warn = 'Минимум ' + pct(R[0]) + ' — расчёт по ' + pct(c.pvSel);
+      else if (raw > R[1] + 1e-9) warn = 'Максимум ' + pct(R[1]) + ' — расчёт по ' + pct(c.pvSel);
+      var val = state.pv[c.title] != null ? state.pv[c.title] : pvText(R[2]);
       html += forPdf ? '<p class="rc-desc"><b>Первый взнос ' + pct(c.pvSel) + '</b> (' + esc(tiersTxt) + ')</p>'
-        : '<div class="rc-pvpick"><span class="rc-label">Первый взнос</span><div class="rc-pills rc-pv" data-pv="' + esc(c.title) + '">' +
-          c.B.pvOptions.map(function (v) {
-            return '<button type="button" data-v="' + v + '" aria-pressed="' + (v === c.pvSel) + '">' + pct(v) + '</button>';
-          }).join('') + '</div><p class="rc-desc" style="margin:6px 0 0">' + esc(tiersTxt) + '</p></div>';
+        : '<div class="rc-pvpick"><label for="rc-pv-' + idx + '">Первый взнос, % (от ' + pct(R[0]) + ' до ' + pct(R[1]) + ')</label>' +
+          '<div class="rc-suffix"><input id="rc-pv-' + idx + '" data-pv="' + esc(c.title) + '" type="text" inputmode="decimal" autocomplete="off" value="' + esc(val) + '"><span aria-hidden="true">%</span></div>' +
+          '<p class="rc-desc' + (warn ? ' rc-pvwarn' : '') + '" style="margin:6px 0 0">' + esc(warn || tiersTxt) + '</p></div>';
     }
     var discRub = inp.base + inp.finish - c.total;
     html += '<div class="rc-total"><div><div class="rc-k">Итоговая стоимость</div><div class="rc-v">' + rub(c.total) + '</div></div>' +
@@ -487,7 +503,7 @@
     var B = DATA[state.project], inp = readInputs();
     if (!B) { el.grid.innerHTML = '<div class="rc-card rc-empty">Нет данных по проекту.</div>'; return; }
     if (!inp.base) { el.grid.innerHTML = '<div class="rc-card rc-empty">Укажите стоимость квартиры.</div>'; return; }
-    el.grid.innerHTML = calcAll(B, inp).map(card).join('');
+    el.grid.innerHTML = calcAll(B, inp).map(function (c, i) { return card(c, false, i); }).join('');
     postHeight();
   }
 
@@ -638,9 +654,20 @@
     var b = e.target.closest('button[data-p]'); if (!b) return;
     state.project = b.getAttribute('data-p'); renderProjects(); render();
   });
-  el.grid.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-pv] button[data-v]'); if (!b) return;
-    state.pv[b.closest('[data-pv]').getAttribute('data-pv')] = +b.getAttribute('data-v'); render();
+  // ПВ в карточке (50/50): пересчёт при вводе, фокус и курсор сохраняются; при уходе из поля — значение в пределах диапазона
+  el.grid.addEventListener('input', function (e) {
+    var f = e.target.closest('input[data-pv]'); if (!f) return;
+    var key = f.getAttribute('data-pv'), pos = f.selectionStart, v = cleanDisc(f.value);
+    if (v !== f.value) pos = Math.max(0, pos - (f.value.length - v.length));
+    state.pv[key] = v; pvTyping = true; render(); pvTyping = false;
+    var n = [].filter.call(el.grid.querySelectorAll('input[data-pv]'), function (x) { return x.getAttribute('data-pv') === key; })[0];
+    if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} }
+  });
+  var pvTyping = false;
+  el.grid.addEventListener('focusout', function (e) {
+    var f = e.target.closest('input[data-pv]'); if (!f || pvTyping) return;
+    var key = f.getAttribute('data-pv'), B = (DATA[state.project] || []).filter(function (b) { return b.title === key; })[0];
+    if (B && B.pvRange && state.pv[key] != null && state.pv[key] !== pvText(pvOf(B))) { state.pv[key] = pvText(pvOf(B)); setTimeout(render, 0); }
   });
   $('rc-print').addEventListener('click', function () { window.print(); });
   $('rc-save').addEventListener('click', savePdf);
