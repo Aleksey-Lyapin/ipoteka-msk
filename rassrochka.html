@@ -75,6 +75,8 @@
 }
 #rassrochka-calc .rc-pills button:hover { border-color: var(--rc-faint); }
 #rassrochka-calc .rc-pills button[aria-pressed="true"] { background: var(--rc-text); border-color: var(--rc-text); color: #FFFFFF; font-weight: 400; }
+#rassrochka-calc .rc-pvpick { margin-bottom: 14px; }
+#rassrochka-calc .rc-pills.rc-pv button { height: 36px; padding: 0 14px; font-size: 13px; }
 #rassrochka-calc button:focus-visible, #rassrochka-calc a:focus-visible { outline: 2px solid var(--rc-red); outline-offset: 2px; }
 
 /* Карточки рассрочек */
@@ -250,10 +252,22 @@
     // Адрес ипотечного калькулятора (кнопка «Ипотека» в шапке). Пусто — кнопка скрыта
     mortgageUrl: './',
     showLogo: true,
-    defaults: { project: 'Бестселлер', price: 20000000 }
+    defaults: { project: 'Бестселлер', price: 20000000 },
+    /* Условия рассрочек, заданные на странице поверх листа (29.12.2026): блок листа с подходящим названием (match)
+       считается по этим правилам, остальные блоки — по листу. Поля:
+       disc — скидка (нет — из листа); pvOptions — варианты ПВ на выбор (кнопки в карточке), tiers — скидка по ПВ: [[ПВ от, скидка], …];
+       pays — платежи после ПВ: { share, ofRest — доля от остатка после ПВ (иначе от стоимости), date, mid — промежуточный };
+       monthly / monthlyOfRest — ежемесячный платёж (доля от остатка после ПВ); final — дата остатка */
+    overrides: [
+      { match: /50\s*\/\s*50/, pvOptions: [0.5, 0.6, 0.7, 0.8, 0.9], tiers: [[0.5, 0.07], [0.7, 0.09]],
+        pays: [{ share: 0.01, ofRest: true, date: '2027-03-01', mid: true }], final: '2027-09-30' },
+      { match: /30\s*\/\s*30\s*\/\s*40/, disc: 0.06, pv: 0.30, pays: [{ share: 0.30, date: '2027-04-30' }], final: '2027-09-30' },
+      { match: /ежемес/, pv: 0.20, monthly: 0.005, monthlyOfRest: true,
+        pays: [{ share: 0.01, ofRest: true, date: '2027-03-01', mid: true }], final: '2027-09-30' }
+    ]
   }, window.RASSROCHKA_CALC_CONFIG || {});
 
-  /* Встроенная копия листов (на случай, если таблица недоступна). Снята: 28.12.2026
+  /* Встроенная копия листов (на случай, если таблица недоступна). Снята: 29.12.2026
      Формат строки: [O, P, Q] — подпись, значение, дата */
   var SNAPSHOT = {"Бестселлер":[["Рассрочка 50/50",null,null],["Стоимость квартиры базовая, руб.",20492981,null],["Скидка, %",0.04,null],["Стоимость квартиры со скидкой, руб.",19673261.759999998,null],["ПВ, %",0.5,null],["2 платеж, %",0.05,"Date(2027,2,1)"],["3 платеж, %",0.45,"Date(2027,8,30)"],["ПВ, руб.",9836631.0,null],["2 платеж, руб.",983663.0,null],["Последний платеж, руб.",8852967.759999998,null],["Рассрочка 30/30/40",null,null],["Стоимость квартиры базовая, руб.",20492981,null],["Скидка, %",0.04,null],["Стоимость квартиры со скидкой, руб.",19673261.759999998,null],["ПВ, %",0.3,null],["2 платеж, %",0.3,"Date(2027,3,30)"],["Последний 3 платеж, %",0.4,"Date(2027,8,30)"],["Срок рассрочки, мес",9.0,null],["ПВ, руб.",5901979.0,null],["2 платеж, руб.",5901979.0,null],["Последний 4 платеж, руб",7869303.759999998,null],["Рассрочка с ПВ 20% и ежемес. платежами 0,5%",null,null],["Стоимость квартиры, руб.",20492981,null],["Скидка, %",0.02,null],["Итоговая стоимость квартиры, руб.",20083121.38,null],["ПВ, %",0.2,null],["Ежемесячные платежи, %",0.005,null],["Ежемесячный платеж, руб.",75311.70689999999,null],["Промежуточный платеж, %",0.05,"Date(2027,2,1)"],["Кол-во промеж. ежемес. платежей, шт.",7.0,null],["Последний платеж (остаток), %",0.7237500140030524,"Date(2027,8,30)"],["Срок рассрочки, мес",9.0,null],["ПВ, руб.",4016624.0,null],["Сумма промеж ежемес. платежей, руб",527182.0,null],["Промежуточный платеж, руб.",1004156.0,null],["Последний платеж (остаток), руб.",14535159.379999999,null],["Рассрочка для будущих родителей",null,null],["Стоимость квартиры, руб.",24000000,null],["Срок рассрочки, мес",null,null],["Первый платеж, %",0.2,null],["Первый платеж, руб.",4800000.0,null],["Последний платеж (остаток), руб.",19200000,null]]};
 
@@ -293,7 +307,28 @@
       b.last = later.length ? later[later.length - 1] : null; // остаток; нет — остаток без доли (как «для будущих родителей»)
       b.final = b.last ? b.last.date : null;
     });
-    return blocks.filter(function (b) { return b.pays.length > 0; });
+    return blocks.filter(function (b) { return b.pays.length > 0; }).map(applyOverride);
+  }
+  function isoDate(s) { var a = s.split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); }
+  // CONFIG.overrides: блок с подходящим названием — платежи и скидка из настроек страницы
+  function applyOverride(b) {
+    var o = (CONFIG.overrides || []).filter(function (x) { return x.match.test(b.title); })[0];
+    if (!o) return b;
+    var pv0 = o.pvOptions ? o.pvOptions[0] : o.pv != null ? o.pv : (b.pays.filter(function (p) { return p.first; })[0] || {}).share || 0;
+    var pays = [{ label: 'ПВ, %', share: pv0, date: null, first: true }].concat(o.pays.map(function (x) {
+      return { label: '', share: x.share, ofRest: !!x.ofRest, date: isoDate(x.date), mid: !!x.mid };
+    }));
+    var last = { label: 'Остаток', share: 0, date: isoDate(o.final) };
+    pays.push(last);
+    return { title: b.title, disc: o.disc != null ? o.disc : b.disc, pays: pays, monthly: o.monthly != null ? o.monthly : b.monthly,
+      monthlyOfRest: !!o.monthlyOfRest, parents: b.parents, last: last, final: last.date, pvOptions: o.pvOptions || null, tiers: o.tiers || null };
+  }
+  // ПВ рассрочки с выбором ПВ (pvOptions) и скидка по нему (tiers)
+  function pvOf(B) { var v = state.pv[B.title]; return B.pvOptions ? (B.pvOptions.indexOf(v) >= 0 ? v : B.pvOptions[0]) : null; }
+  function discOf(B, pv) {
+    if (!B.tiers) return B.disc || 0;
+    var d = 0; B.tiers.forEach(function (t) { if (pv >= t[0] - 1e-9) d = t[1]; });
+    return d;
   }
 
   function gvizRows(sheet, signal) {
@@ -322,25 +357,31 @@
 
   function calcBlock(B, inp) {
     var T = today(), extra = inp.extra || 0;
+    // ПВ на выбор (CONFIG.overrides: pvOptions) — скидка по ПВ (tiers)
+    var pvSel = pvOf(B), disc = B.pvOptions ? discOf(B, pvSel) : (B.disc || 0);
     // Итоговая стоимость = цена × (1 − (скидка рассрочки + доп. скидка)) + отделка. Отделка в скидку не входит
-    var total = inp.base * (1 - Math.min((B.disc || 0) + extra, 1)) + inp.finish;
-    var rows = [], paid = 0, desc = [], k = 0;
+    var total = inp.base * (1 - Math.min(disc + extra, 1)) + inp.finish;
+    var rows = [], paid = 0, desc = [], k = 0, rest0 = null;
     B.pays.forEach(function (p) {
       if (p === B.last) return;
       k++;
-      // ПВ — ROUND(стоимость × %), остальные платежи — стоимость × % (как на листе)
-      var amt = p.first ? round0(total * p.share) : total * p.share;
+      var share = p.first && pvSel != null ? pvSel : p.share;
+      // ПВ — ROUND(стоимость × %), остальные платежи — стоимость × % (как на листе); ofRest — % от остатка после ПВ
+      var amt = p.first ? round0(total * share) : p.ofRest ? rest0 * share : total * share;
       var name = p.first ? 'Первый платёж' : p.mid ? 'Промежуточный платёж' : (ORD[k - 1] || k + '-й') + ' платёж';
-      rows.push([p.first || !p.date ? dfmt(T) : dfmt(p.date), name, pct(p.share) + ' стоимости', amt]);
-      desc.push(pct(p.share) + (p.first || !p.date ? ' сразу' : ' до ' + dfmt(p.date)));
+      var of = p.ofRest ? ' остатка' : ' стоимости';
+      rows.push([p.first || !p.date ? dfmt(T) : dfmt(p.date), name, pct(share) + of, amt]);
+      desc.push(pct(share) + (p.ofRest ? ' остатка' : '') + (p.first || !p.date ? ' сразу' : ' до ' + dfmt(p.date)));
       paid += amt;
+      if (p.first) rest0 = total - amt;
     });
-    // Ежемесячные платежи: % от стоимости, количество = ROUND((дата остатка − сегодня)/30 − 2)
+    if (rest0 == null) rest0 = total;
+    // Ежемесячные платежи: % от стоимости (monthlyOfRest — от остатка после ПВ), количество = ROUND((дата остатка − сегодня)/30 − 2)
     if (B.monthly && B.final) {
-      var cnt = round0(days(T, B.final) / 30 - 2), each = total * B.monthly;
+      var cnt = round0(days(T, B.final) / 30 - 2), each = (B.monthlyOfRest ? rest0 : total) * B.monthly;
       if (cnt > 0) {
-        rows.push(['ежемесячно', 'Ежемесячные платежи', rub(each) + ' × ' + cnt + ' мес.', each * cnt]);
-        desc.push('по ' + pct(B.monthly) + ' стоимости ежемесячно');
+        rows.push(['ежемесячно', 'Ежемесячные платежи', rub(each) + ' × ' + cnt + ' мес. · ' + pct(B.monthly) + (B.monthlyOfRest ? ' остатка' : ' стоимости'), each * cnt]);
+        desc.push('по ' + pct(B.monthly) + (B.monthlyOfRest ? ' остатка' : ' стоимости') + ' ежемесячно');
         paid += each * cnt;
       }
     }
@@ -354,7 +395,7 @@
     }
     var term = B.final ? round0(days(T, B.final) / 30) : null;
     return {
-      title: B.title, disc: B.disc || 0, total: total, rows: rows, term: term,
+      title: B.title, disc: disc, total: total, rows: rows, term: term, B: B, pvSel: pvSel,
       termText: B.parents ? 'до 9 мес.' : '—',
       desc: desc.join(', ').replace(/^./, function (c) { return c.toUpperCase(); })
     };
@@ -396,7 +437,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = { project: $('rc-project'), flat: $('rc-flat'), price: $('rc-price'), finish: $('rc-finish'), extra: $('rc-extra'), grid: $('rc-grid') };
   var DATA = {}; // имя проекта -> список блоков рассрочек
-  var state = { project: CONFIG.defaults.project };
+  var state = { project: CONFIG.defaults.project, pv: {} };
 
   if (CONFIG.mortgageUrl) $('rc-nav').href = CONFIG.mortgageUrl; else $('rc-nav').hidden = true;
   if (!CONFIG.showLogo) $('rc-logo').hidden = true;
@@ -411,12 +452,24 @@
     return { base: parseMoney(el.price.value) || 0, finish: parseMoney(el.finish.value) || 0, extra: parseDisc(el.extra.value) };
   }
 
-  function card(c) {
+  function card(c, forPdf) {
     var inp = readInputs();
     var html = '<div class="rc-card">' +
       '<div class="rc-head"><h3>' + esc(c.title) + '</h3><span class="rc-badge' + (c.disc || inp.extra ? '' : ' rc-zero') + '">' +
         discLabel(c.disc, inp.extra) + '</span></div>' +
       '<p class="rc-desc">' + esc(c.desc) + '</p>';
+    // ПВ на выбор (50/50): кнопки, скидка зависит от ПВ
+    if (c.B && c.B.pvOptions) {
+      var tiersTxt = c.B.tiers.map(function (t, i) {
+        var nx = c.B.tiers[i + 1];
+        return 'ПВ ' + (nx ? 'от ' + pct(t[0]) + ' до ' + pct(nx[0] - 0.01) : 'от ' + pct(t[0])) + ' — скидка ' + pct(t[1]);
+      }).join(', ');
+      html += forPdf ? '<p class="rc-desc"><b>Первый взнос ' + pct(c.pvSel) + '</b> (' + esc(tiersTxt) + ')</p>'
+        : '<div class="rc-pvpick"><span class="rc-label">Первый взнос</span><div class="rc-pills rc-pv" data-pv="' + esc(c.title) + '">' +
+          c.B.pvOptions.map(function (v) {
+            return '<button type="button" data-v="' + v + '" aria-pressed="' + (v === c.pvSel) + '">' + pct(v) + '</button>';
+          }).join('') + '</div><p class="rc-desc" style="margin:6px 0 0">' + esc(tiersTxt) + '</p></div>';
+    }
     var discRub = inp.base + inp.finish - c.total;
     html += '<div class="rc-total"><div><div class="rc-k">Итоговая стоимость</div><div class="rc-v">' + rub(c.total) + '</div></div>' +
       (discRub > 0.5 ? '<div><div class="rc-k">Скидка</div><div class="rc-v rc-sm">' + rub(discRub) + '</div></div>' : '') + '</div>';
@@ -526,7 +579,7 @@
       '<div class="rr-inputs">' + item('Проект', 'ЖК «' + esc(state.project) + '»') + (flat ? item('Номер квартиры', esc(flat)) : '') +
         item('Стоимость квартиры', rub(inp.base)) + (inp.finish ? item('Отделка', rub(inp.finish)) : '') +
         (inp.extra ? item('Доп. скидка', pct(inp.extra)) : '') + '</div>' +
-      '<div class="rr-grid">' + r.map(card).join('') + '</div>';
+      '<div class="rr-grid">' + r.map(function (c) { return card(c, true); }).join('') + '</div>';
     var file = ('Расчёт рассрочки ' + state.project + (flat ? ' кв ' + flat : '') + ' ' + now.toLocaleDateString('ru-RU'))
       .replace(/[\\/:*?"<>|]+/g, '-') + '.pdf';
     return { page: page, file: file };
@@ -585,6 +638,10 @@
     var b = e.target.closest('button[data-p]'); if (!b) return;
     state.project = b.getAttribute('data-p'); renderProjects(); render();
   });
+  el.grid.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pv] button[data-v]'); if (!b) return;
+    state.pv[b.closest('[data-pv]').getAttribute('data-pv')] = +b.getAttribute('data-v'); render();
+  });
   $('rc-print').addEventListener('click', function () { window.print(); });
   $('rc-save').addEventListener('click', savePdf);
   window.addEventListener('resize', postHeight);
@@ -592,7 +649,7 @@
   el.price.value = CONFIG.defaults.price ? nf0.format(CONFIG.defaults.price) : '';
   var snap = {};
   CONFIG.projects.forEach(function (p) { if (SNAPSHOT[p.name]) snap[p.name] = parseSheet(SNAPSHOT[p.name]); });
-  useData(snap, 'копия от 28.12.2026');
+  useData(snap, 'копия от 29.12.2026');
 
   if (CONFIG.liveData && window.fetch) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
